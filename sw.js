@@ -10,13 +10,15 @@
    (audio, image, icône) n'est pas encore déposé sur l'hébergement. */
 try { importScripts('./assets-data.js'); } catch (e) { /* fichier absent : réseau seul */ }
 
-var VERSION = 'tcf-v2-2026-12-13';
+var VERSION = 'tcf-v3-2026-12-13';
 var CACHE = 'preparation-tcf-' + VERSION;
 
 var CORE = [
   './',
   './index.html',
   './assets/manifest.webmanifest',
+  './assets/icons/icon.svg',
+  './assets/icons/icon-maskable.svg',
   './assets/icons/icon-64.png',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
