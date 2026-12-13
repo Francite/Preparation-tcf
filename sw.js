@@ -6,7 +6,11 @@
    Pour publier une nouvelle version : augmenter VERSION ci-dessous. */
 'use strict';
 
-var VERSION = 'tcf-v1-2026-12-13';
+/* Ressources embarquées : servent de secours si un fichier binaire
+   (audio, image, icône) n'est pas encore déposé sur l'hébergement. */
+try { importScripts('./assets-data.js'); } catch (e) { /* fichier absent : réseau seul */ }
+
+var VERSION = 'tcf-v2-2026-12-13';
 var CACHE = 'preparation-tcf-' + VERSION;
 
 var CORE = [
@@ -45,12 +49,40 @@ var CORE = [
   }
 })();
 
+function mimeFor(path) {
+  if (/\.mp3$/.test(path)) return 'audio/mpeg';
+  if (/\.png$/.test(path)) return 'image/png';
+  if (/\.webp$/.test(path)) return 'image/webp';
+  return 'application/octet-stream';
+}
+
+/* Réponse construite depuis les données embarquées, ou null si absente. */
+function embeddedResponse(url) {
+  if (typeof ASSET_DATA === 'undefined') return null;
+  var path = url.pathname.replace(/^\//, '');
+  var scopePath = new URL('./', self.location.href).pathname.replace(/^\//, '');
+  if (scopePath && path.indexOf(scopePath) === 0) path = path.slice(scopePath.length);
+  var b64 = ASSET_DATA[path];
+  if (!b64) return null;
+  var bin = atob(b64);
+  var bytes = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Response(bytes, {
+    status: 200,
+    headers: { 'Content-Type': mimeFor(path), 'Content-Length': String(bytes.length), 'Accept-Ranges': 'bytes' }
+  });
+}
+
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE).then(function (cache) {
-      /* Un fichier manquant ne doit pas faire échouer toute l'installation. */
+      /* Un fichier manquant ne doit pas faire échouer toute l'installation :
+         on le remplace par sa copie embarquée quand elle existe. */
       return Promise.all(CORE.map(function (url) {
-        return cache.add(url).catch(function () { /* réessayé à la demande */ });
+        return cache.add(url).catch(function () {
+          var embedded = embeddedResponse(new URL(url, self.location.href));
+          return embedded ? cache.put(url, embedded) : null;
+        });
       }));
     })
   );
@@ -133,6 +165,14 @@ self.addEventListener('fetch', function (event) {
         return rangeResponse(request, cached);
       }
       return network.then(function (response) {
+        if (response && response.ok) return response;
+        /* Fichier absent de l'hébergement (404) ou réseau coupé :
+           servir la copie embarquée si elle existe. */
+        var embedded = embeddedResponse(url);
+        if (embedded) {
+          putInCache(request, embedded.clone());
+          return rangeResponse(request, embedded);
+        }
         if (response) return response;
         return new Response('Hors ligne : ce fichier n\'est pas encore dans le cache.', {
           status: 503,
